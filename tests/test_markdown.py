@@ -5,7 +5,7 @@ from magicmd.models import Article, ExtractionInfo, ImageAsset
 from magicmd import quality
 from magicmd.platforms.shared.markdown import (
     _normalize_markdown_emphasis,
-    _separate_markdown_images,
+    separate_markdown_images,
     html_to_markdown,
 )
 from magicmd.renderers.markdown import render_markdown
@@ -181,7 +181,7 @@ def test_html_to_markdown_keeps_image_syntax_inside_extracted_code_block():
 def test_separate_markdown_images_preserves_parentheses_in_url_and_title():
     markdown = "正文![x](https://example.com/a_(1).png (paren))后文"
 
-    assert _separate_markdown_images(markdown) == (
+    assert separate_markdown_images(markdown) == (
         "正文\n\n![x](https://example.com/a_(1).png (paren))\n\n后文"
     )
 

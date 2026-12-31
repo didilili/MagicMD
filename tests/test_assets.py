@@ -254,14 +254,14 @@ def test_download_videos_saves_local_file_and_rewrites_markdown(monkeypatch, tmp
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers["referer"] == article.source_url
         assert str(request.url) == "https://mpvideo.qpic.cn/demo.f10002.mp4?auth_key=abc"
-        return httpx.Response(200, headers={"content-type": "video/mp4"}, content=b"mp4-data")
+        return httpx.Response(200, headers={"content-type": "video/mp4"}, content=b"\x00\x00\x00\x10ftypisom0000")
 
     monkeypatch.setattr("magicmd.assets._video_transport", lambda: httpx.MockTransport(handler))
 
     next_article = download_videos(article, tmp_path)
 
     assert next_article.content_markdown == "[视频](videos/video_001.mp4)"
-    assert (tmp_path / "videos" / "video_001.mp4").read_bytes() == b"mp4-data"
+    assert (tmp_path / "videos" / "video_001.mp4").read_bytes() == b"\x00\x00\x00\x10ftypisom0000"
     assert next_article.videos == [
         VideoAsset(
             source_url="https://mpvideo.qpic.cn/demo.f10002.mp4?auth_key=abc",
@@ -291,7 +291,7 @@ def test_download_videos_reuses_one_asset_for_duplicate_source(monkeypatch, tmp_
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        return httpx.Response(200, headers={"content-type": "video/mp4"}, content=b"mp4-data")
+        return httpx.Response(200, headers={"content-type": "video/mp4"}, content=b"\x00\x00\x00\x10ftypisom0000")
 
     monkeypatch.setattr("magicmd.assets._video_transport", lambda: httpx.MockTransport(handler))
 
@@ -334,7 +334,7 @@ def test_download_videos_retry_preserves_existing_asset_and_uses_next_path(monke
 
     def handler(request: httpx.Request) -> httpx.Response:
         requested_urls.append(str(request.url))
-        return httpx.Response(200, headers={"content-type": "video/mp4"}, content=b"second-video")
+        return httpx.Response(200, headers={"content-type": "video/mp4"}, content=b"\x00\x00\x00\x10ftypisom0001")
 
     monkeypatch.setattr("magicmd.assets._video_transport", lambda: httpx.MockTransport(handler))
 
@@ -342,7 +342,7 @@ def test_download_videos_retry_preserves_existing_asset_and_uses_next_path(monke
 
     assert requested_urls == [second_url]
     assert existing_path.read_bytes() == b"first-video"
-    assert (tmp_path / "videos" / "video_002.mp4").read_bytes() == b"second-video"
+    assert (tmp_path / "videos" / "video_002.mp4").read_bytes() == b"\x00\x00\x00\x10ftypisom0001"
     assert next_article.content_markdown == (
         "[视频](videos/video_001.mp4)\n\n[视频](videos/video_002.mp4)"
     )
@@ -402,7 +402,7 @@ def test_download_videos_stops_when_collision_template_cannot_advance(
     )
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, headers={"content-type": "video/mp4"}, content=b"second-video")
+        return httpx.Response(200, headers={"content-type": "video/mp4"}, content=b"\x00\x00\x00\x10ftypisom0001")
 
     monkeypatch.setattr("magicmd.assets._video_transport", lambda: httpx.MockTransport(handler))
 
@@ -435,7 +435,7 @@ def test_download_videos_honors_media_path_templates(monkeypatch, tmp_path):
     )
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, headers={"content-type": "video/mp4"}, content=b"mp4-data")
+        return httpx.Response(200, headers={"content-type": "video/mp4"}, content=b"\x00\x00\x00\x10ftypisom0000")
 
     monkeypatch.setattr("magicmd.assets._video_transport", lambda: httpx.MockTransport(handler))
 
@@ -448,4 +448,23 @@ def test_download_videos_honors_media_path_templates(monkeypatch, tmp_path):
     )
 
     assert next_article.content_markdown == "[视频](/static/assets/videos/clip_01.mp4)"
-    assert (tmp_path / "assets" / "videos" / "clip_01.mp4").read_bytes() == b"mp4-data"
+    assert (tmp_path / "assets" / "videos" / "clip_01.mp4").read_bytes() == b"\x00\x00\x00\x10ftypisom0000"
+
+
+@pytest.mark.parametrize("mime", ["text/html", "video/mp4"])
+def test_download_videos_rejects_player_html_even_with_video_header(monkeypatch, tmp_path, mime):
+    article = Article(
+        title="Demo", platform="wechat", source_url="https://mp.weixin.qq.com/s/demo",
+        content_markdown="[视频](https://example.org/player)",
+        extraction=ExtractionInfo(platform="wechat", parser="wechat"),
+    )
+
+    def handler(request):
+        return httpx.Response(200, headers={"content-type": mime}, content=b"<html>player</html>")
+
+    monkeypatch.setattr("magicmd.assets._video_transport", lambda: httpx.MockTransport(handler))
+    result = download_videos(article, tmp_path)
+    assert not result.videos
+    assert not list((tmp_path / "videos").iterdir())
+    assert result.content_markdown == article.content_markdown
+    assert "invalid_video_content" in result.extraction.warnings[0]
