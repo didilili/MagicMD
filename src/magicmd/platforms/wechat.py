@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from html import unescape
 import re
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from magicmd.models import Article, ExtractionInfo, ImageAsset
 from magicmd.platforms.base import (
@@ -13,6 +14,32 @@ from magicmd.platforms.base import (
     normalize_text,
     unix_to_shanghai_iso,
 )
+
+
+def _resolve_wechat_videos(content: Tag, html: str) -> None:
+    """Match public player frames to the article's own ordered renditions."""
+    frames = content.select("iframe.video_iframe[data-mpvid]")
+    if not frames:
+        return
+    urls = {}
+    for match in re.finditer(
+        r"""video_id:\s*['"](wxv_\d+)['"]([^{}]*?)mp_video_trans_info:\s*\[([^\]]*)\]""",
+        html,
+    ):
+        vid, flags, streams = match.groups()
+        if re.search(r"""is_mp_video_(?:delete|forbid):\s*['"]?1""", flags):
+            continue
+        source = re.search(
+            r"""(?:^|\s)url:\s*['"](https?://mpvideo\.qpic\.cn/[^'"\s]+\.mp4(?:\?[^'"\s]*)?)['"]""",
+            streams,
+        )
+        if source:
+            url = unescape(source[1].replace(r"\x26", "&").replace(r"\u0026", "&"))
+            urls.setdefault(vid, re.sub("^http:", "https:", url))
+    for frame in frames:
+        url = urls.get(frame.get("data-mpvid"))
+        if url:
+            frame["src"] = url
 
 
 def parse_wechat_html(html: str, url: str) -> Article:
@@ -44,6 +71,7 @@ def parse_wechat_html(html: str, url: str) -> Article:
     )
 
     if content_el:
+        _resolve_wechat_videos(content_el, html)
         content_html, images, code_blocks = clean_content_element(content_el)
         content_markdown = html_to_markdown(content_html, code_blocks)
     else:

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import httpx
 
+from magicmd.platforms.shared.markdown import separate_markdown_images
+
 from magicmd.models import Article, ImageAsset, VideoAsset
 
 
@@ -27,13 +29,7 @@ def infer_image_extension(url: str, content_type: str = "") -> str:
 
 
 def _separate_markdown_images(markdown: str) -> str:
-    image = r"!\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)"
-    markdown, empty_image_count = re.subn(r"!\[[^\]]*\]\(\s*\)", "", markdown)
-    markdown = re.sub(rf"([^\[\n])({image})", r"\1\n\n\2", markdown)
-    markdown = re.sub(rf"({image})([^\]\n])", r"\1\n\n\2", markdown)
-    markdown = re.sub(rf"({image})\s*({image})", r"\1\n\n\2", markdown)
-    if empty_image_count:
-        markdown = re.sub(r"\n{3,}", "\n\n", markdown)
+    markdown = separate_markdown_images(markdown)
     return re.sub(r"\n{4,}", "\n\n\n", markdown).strip()
 
 
@@ -121,7 +117,14 @@ def download_videos(
                         },
                     )
                     response.raise_for_status()
-                    ext = _infer_video_extension(url, response.headers.get("content-type", ""))
+                    mime = response.headers.get("content-type", "").split(";")[0].lower()
+                    data = response.content
+                    if data[4:8] == b"ftyp":
+                        ext = _infer_video_extension(url, mime)
+                    elif data.startswith(b"\x1a\x45\xdf\xa3"):
+                        ext = "webm"
+                    else:
+                        raise ValueError(f"invalid_video_content:{mime or 'unknown'}")
                     blocked_saved_paths: set[Path] = set()
                     blocked_local_paths: set[str] = set()
                     while True:

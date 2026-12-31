@@ -1195,3 +1195,38 @@ def test_parse_wechat_html_keeps_real_wide_placeholder_images():
     assert "![Image](https://example.com/real-chart.png)" in article.content_markdown
     assert "这是图片说明。" in article.content_markdown
     assert [img.source_url for img in article.images] == ["https://example.com/real-chart.png"]
+
+
+def test_nested_cell_images_survive_normalization_and_local_rewrite():
+    from magicmd.assets import rewrite_markdown_image_links
+
+    html = """
+    <div id="js_content"><table><tr>
+      <td><figure><span><img alt="one" data-src="https://example.org/a.png"
+           data-w="1080" data-ratio="0.8" style="max-width:100%"></span></figure></td>
+      <td><img alt="two" data-src="https://example.org/b.png"></td>
+    </tr></table></div>"""
+    article = parse_wechat_html(html, "https://mp.weixin.qq.com/s/demo")
+    assert len(article.images) == 2
+    for i, image in enumerate(article.images):
+        image.local_path = f"images/{i}.png"
+    md = rewrite_markdown_image_links(article.content_markdown, article.images)
+    assert "| ![one](images/0.png) | ![two](images/1.png) |" in md
+
+
+def test_wechat_frame_uses_matching_public_rendition_and_respects_flags():
+    html = r"""
+    <script>var data = {video_page_infos: [
+      {video_id: 'wxv_1', is_mp_video_forbid: '1' * 1,
+       mp_video_trans_info: [{ url: 'https://mpvideo.qpic.cn/blocked.mp4' }]},
+      {video_id: 'wxv_2', is_mp_video_forbid: '0' * 1,
+       mp_video_trans_info: [{ url: 'http://mpvideo.qpic.cn/ok.mp4?a=1\x26amp;b=2' }]}
+    ]}</script>
+    <div id="js_content">
+    <iframe class="video_iframe" data-mpvid="wxv_2" data-src="https://example.org/player2"></iframe>
+    <iframe class="video_iframe" data-mpvid="wxv_1" data-src="https://example.org/player1"></iframe>
+    </div>"""
+    md = parse_wechat_html(html, "https://mp.weixin.qq.com/s/demo").content_markdown
+    assert "[视频](https://mpvideo.qpic.cn/ok.mp4?a=1&b=2)" in md
+    assert "blocked.mp4" not in md
+    assert "https://example.org/player1" in md

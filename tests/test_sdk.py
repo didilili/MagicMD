@@ -258,7 +258,7 @@ def test_convert_article_returns_downloaded_video_paths(monkeypatch, tmp_path: P
         return httpx.Response(
             200,
             headers={"content-type": "video/mp4"},
-            content=b"mp4-data",
+            content=b"\x00\x00\x00\x10ftypisom0000",
         )
 
     monkeypatch.setattr("magicmd.assets._video_transport", lambda: httpx.MockTransport(handler))

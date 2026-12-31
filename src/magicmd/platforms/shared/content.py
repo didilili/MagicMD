@@ -275,7 +275,7 @@ def _is_decorative_image(img: Tag) -> bool:
         return True
     if "wx_img_placeholder_mini" in classes and natural_width >= 900 and 0.7 <= ratio <= 1.2:
         return True
-    if width <= 32 and natural_width >= 900 and 0.7 <= ratio <= 1.2:
+    if 0 < width <= 32 and natural_width >= 900 and 0.7 <= ratio <= 1.2:
         return True
     return False
 

@@ -123,7 +123,13 @@ def _normalize_bare_urls(md: str) -> str:
     return "".join(parts)
 
 
-def _separate_markdown_images(md: str) -> str:
+def separate_markdown_images(md: str) -> str:
+    # Keep cells on the same line, including tables inside blockquotes.
+    parts = re.split(r"(?m)^([ \t>]*\|[^\n]*\|[ \t]*$)", md)
+    return "".join(part if i % 2 else _space_images(part) for i, part in enumerate(parts))
+
+
+def _space_images(md: str) -> str:
     md, empty_image_count = re.subn(r"!\[[^\]]*\]\(\s*\)", "", md)
     md = re.sub(rf"([^\[\n])({_MARKDOWN_IMAGE_PATTERN})", r"\1\n\n\2", md)
     md = re.sub(rf"({_MARKDOWN_IMAGE_PATTERN})([^\]\n])", r"\1\n\n\2", md)
@@ -409,7 +415,7 @@ def repair_markdown_quality(md: str) -> str:
     md = md.replace("\u00a0", " ")
     md = _repair_paired_escaped_strong(md)
     md = _transform_prose(md, _strip_image_emphasis)
-    md = _transform_prose(md, _separate_markdown_images)
+    md = _transform_prose(md, separate_markdown_images)
     md = _transform_prose(md, _normalize_markdown_emphasis)
     md = _transform_prose(
         md,
@@ -473,10 +479,17 @@ def _html_integer_attribute(element: Tag, attribute: str, default: int) -> int:
         return default
 
 
+class _ArticleConverter(markdownify.MarkdownConverter):
+    def convert_img(self, el, text, parent_tags):
+        # markdownify defaults to alt text in cells, including nested figures.
+        if isinstance(parent_tags, set) and parent_tags.intersection({"td", "th"}):
+            parent_tags = parent_tags - {"_inline"}
+        return super().convert_img(el, text, parent_tags)
+
+
 def html_to_markdown(content_html: str, code_blocks: list[dict[str, str]] | None = None) -> str:
     content_html = _strip_redundant_list_markers(content_html)
-    md = markdownify.markdownify(
-        content_html,
+    md = _ArticleConverter(
         heading_style="ATX",
         bullets="-",
         convert=[
@@ -506,7 +519,7 @@ def html_to_markdown(content_html: str, code_blocks: list[dict[str, str]] | None
             "pre",
             "code",
         ],
-    )
+    ).convert(content_html)
     md = md.replace("\u00a0", " ")
     md = _transform_prose(md, _strip_image_emphasis)
     md = _transform_prose(md, _normalize_bare_urls)
@@ -524,7 +537,7 @@ def html_to_markdown(content_html: str, code_blocks: list[dict[str, str]] | None
         else:
             md = md.replace(block["placeholder"], f"\n{fence}\n")
     md = _remove_code_widget_noise(md)
-    md = _transform_prose(md, _separate_markdown_images)
+    md = _transform_prose(md, separate_markdown_images)
     md = _transform_prose(md, _promote_numbered_markdown_headings)
     md = _transform_prose(md, _normalize_markdown_emphasis)
     md = _transform_prose(
